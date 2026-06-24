@@ -50,6 +50,10 @@ class CfxTransitionService
 
         $course->forceFill(['industry_config' => $industryConfig])->save();
 
+        if ($this->isCfxCourse($course->refresh())) {
+            app(CfxDcfValuationService::class)->computeAllBaselinesForCourse($course->refresh());
+        }
+
         return true;
     }
 

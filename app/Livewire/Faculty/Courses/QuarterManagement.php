@@ -12,8 +12,13 @@ use App\Models\CourseQuarter;
 use App\Models\Enrollment;
 use App\Models\FirmQuarterDecision;
 use App\Notifications\QuarterOpenedForStudents;
+use App\Services\Cfx\CfxBidScoringService;
 use App\Services\Cfx\CfxBidSubmissionService;
 use App\Services\Cfx\CfxFinancingImpactService;
+use App\Services\Cfx\CfxOverallScoringService;
+use App\Services\Cfx\CfxPhaseService;
+use App\Services\Cfx\CfxPostBidScoringService;
+use App\Services\Cfx\CfxScenarioConfigService;
 use App\Services\Cfx\CfxTransitionService;
 use App\Services\Engines\CorporateFinance\ManufacturingCFEngine;
 use Illuminate\Support\Facades\Auth;
@@ -163,7 +168,13 @@ class QuarterManagement extends Component
             $bidSubmissionService = app(CfxBidSubmissionService::class);
             if ($bidSubmissionService->shouldLockBidsOnQuarterClose($course, $quarter->refresh())) {
                 $bidSubmissionService->lockAllBidsForCourse($course, $user);
+
+                $bidScoringService = app(CfxBidScoringService::class);
+                $bidScoringService->scoreAllBidProximitiesForCourse($course->refresh());
+                $bidScoringService->scoreAllBidCompositesForCourse($course->refresh());
             }
+
+            $this->scoreCfxPostBidAndOverallIfReady($course->refresh(), $quarter->refresh());
 
             activity('engine_run')
                 ->performedOn($quarter)
@@ -249,5 +260,24 @@ class QuarterManagement extends Component
             ->sortBy('quarter_number')
             ->first()
             ?->quarter_number;
+    }
+
+    private function scoreCfxPostBidAndOverallIfReady(Course $course, CourseQuarter $quarter): void
+    {
+        $course->loadMissing('scenario');
+
+        $scenarioConfigService = app(CfxScenarioConfigService::class);
+        $config = $scenarioConfigService->fromScenario($course->scenario);
+
+        if (! $scenarioConfigService->isCfx($config)) {
+            return;
+        }
+
+        if (! app(CfxPhaseService::class)->isPostBidPhase($quarter->quarter_number, $scenarioConfigService->getPhaseConfig($config))) {
+            return;
+        }
+
+        app(CfxPostBidScoringService::class)->scoreAllPostBidCompositesForQuarter($course, $quarter);
+        app(CfxOverallScoringService::class)->scoreAllFirmsForCourse($course);
     }
 }

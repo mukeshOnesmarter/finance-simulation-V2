@@ -47,9 +47,9 @@ class CfxBidSubmissionService
             [
                 'course_id' => $course->id,
                 'bidding_firm_id' => $biddingFirm->id,
-                'target_firm_id' => $targetFirm->id,
             ],
             [
+                'target_firm_id' => $targetFirm->id,
                 'bid_amount' => $normalizedPayload['bid_amount'],
                 'financing_method' => $normalizedPayload['financing_method'],
                 'reasoning_weakness_signals' => $normalizedPayload[self::SECTION_WEAKNESS_SIGNALS],

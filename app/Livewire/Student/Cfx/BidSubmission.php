@@ -66,7 +66,7 @@ class BidSubmission extends Component
 
     $this->savedMessage = null;
 
-    $existingBid = $this->existingBid();
+    $existingBid = $this->existingBidForSelectedTarget();
 
     if ($existingBid !== null) {
 
@@ -229,6 +229,26 @@ class BidSubmission extends Component
     }
 
     private function existingBid(): ?AcquisitionBid
+
+    {
+
+        $course = $this->enrollment?->course;
+
+        $biddingFirm = $this->enrollment?->assignedFirm;
+
+        if ($course === null || $biddingFirm === null) {
+
+            return null;
+
+        }
+
+        return app(CfxBidSubmissionService::class)
+
+            ->getBidForFirm($course, $biddingFirm);
+
+    }
+
+    private function existingBidForSelectedTarget(): ?AcquisitionBid
 
     {
 

@@ -13,6 +13,8 @@ use InvalidArgumentException;
 
 class CfxDcfValuationService
 {
+    private const MAX_REASONABLE_BASELINE_VALUE = 1000000000000.0;
+
     public function __construct(
         private readonly CfxScenarioConfigService $scenarioConfigService,
         private readonly CfxTransitionService $transitionService,
@@ -118,7 +120,10 @@ class CfxDcfValuationService
      *     terminal_value: float,
      *     projected_cash_flow_pv: float,
      *     terminal_value_pv: float,
-     *     horizon_quarters: int
+     *     present_value_by_period: array<int, array{period: int, cash_flow: float, present_value: float}>,
+     *     horizon_quarters: int,
+     *     valuation_available: bool,
+     *     unavailable_reason: string|null
      * }
      */
     public function computeBaselineValue(array $historicalQuarterlyCashFlows, array $config = []): array
@@ -138,29 +143,32 @@ class CfxDcfValuationService
         $quarterlyWacc = $this->computeQuarterlyWacc($annualWacc);
 
         if ($historicalCashFlows === []) {
-            return [
-                'baseline_value' => 0.0,
-                'historical_cash_flows' => [],
-                'quarterly_growth_rate' => 0.0,
-                'projected_cash_flows' => [],
-                'annual_wacc' => $annualWacc,
-                'quarterly_wacc' => $quarterlyWacc,
-                'terminal_growth_annual' => $terminalGrowthAnnual,
-                'terminal_value' => 0.0,
-                'projected_cash_flow_pv' => 0.0,
-                'terminal_value_pv' => 0.0,
-                'horizon_quarters' => $horizonQuarters,
-            ];
+            return $this->unavailableBaselineSnapshot('missing_usable_cash_flow', [], 0.0, [], $annualWacc, $quarterlyWacc, $terminalGrowthAnnual, $horizonQuarters);
         }
 
         $quarterlyGrowthRate = $this->computeAverageQuarterlyGrowthRate($historicalCashFlows);
         $projectedCashFlows = $this->projectCashFlows((float) end($historicalCashFlows), $quarterlyGrowthRate, $horizonQuarters);
+        $presentValueByPeriod = $this->presentValueByPeriod($projectedCashFlows, $quarterlyWacc);
+
+        if ((float) end($historicalCashFlows) <= 0.0) {
+            return $this->unavailableBaselineSnapshot('non_positive_cash_flow_base', $historicalCashFlows, $quarterlyGrowthRate, $projectedCashFlows, $annualWacc, $quarterlyWacc, $terminalGrowthAnnual, $horizonQuarters, $presentValueByPeriod);
+        }
+
+        if (collect($projectedCashFlows)->contains(fn (float $cashFlow): bool => $cashFlow <= 0.0)) {
+            return $this->unavailableBaselineSnapshot('non_positive_projected_cash_flow', $historicalCashFlows, $quarterlyGrowthRate, $projectedCashFlows, $annualWacc, $quarterlyWacc, $terminalGrowthAnnual, $horizonQuarters, $presentValueByPeriod);
+        }
+
         $projectedCashFlowPv = $this->presentValueOfCashFlows($projectedCashFlows, $quarterlyWacc);
         $terminalValue = $this->computeTerminalValue((float) end($projectedCashFlows), $annualWacc, $terminalGrowthAnnual);
         $terminalValuePv = $this->presentValueOfTerminalValue($terminalValue, $quarterlyWacc, $horizonQuarters);
+        $baselineValue = $projectedCashFlowPv + $terminalValuePv;
+
+        if (! is_finite($baselineValue) || abs($baselineValue) > self::MAX_REASONABLE_BASELINE_VALUE) {
+            return $this->unavailableBaselineSnapshot('valuation_outside_reasonable_bounds', $historicalCashFlows, $quarterlyGrowthRate, $projectedCashFlows, $annualWacc, $quarterlyWacc, $terminalGrowthAnnual, $horizonQuarters, $presentValueByPeriod, $terminalValue, $projectedCashFlowPv, $terminalValuePv);
+        }
 
         return [
-            'baseline_value' => $projectedCashFlowPv + $terminalValuePv,
+            'baseline_value' => $baselineValue,
             'historical_cash_flows' => $historicalCashFlows,
             'quarterly_growth_rate' => $quarterlyGrowthRate,
             'projected_cash_flows' => $projectedCashFlows,
@@ -170,7 +178,10 @@ class CfxDcfValuationService
             'terminal_value' => $terminalValue,
             'projected_cash_flow_pv' => $projectedCashFlowPv,
             'terminal_value_pv' => $terminalValuePv,
+            'present_value_by_period' => $presentValueByPeriod,
             'horizon_quarters' => $horizonQuarters,
+            'valuation_available' => true,
+            'unavailable_reason' => null,
         ];
     }
 
@@ -188,6 +199,7 @@ class CfxDcfValuationService
         );
 
         $valuation['source_engine_result_ids'] = $engineResults->pluck('id')->values()->all();
+        $valuation['source_engine_results'] = $this->sourceDiagnosticsForResults($engineResults->all());
 
         return $valuation;
     }
@@ -325,5 +337,127 @@ class CfxDcfValuationService
     private function value(array $results, string $key): float
     {
         return (float) ($results[$key] ?? 0.0);
+    }
+
+    /**
+     * @param array<int, float|int|string> $projectedCashFlows
+     * @return array<int, array{period: int, cash_flow: float, present_value: float}>
+     */
+    private function presentValueByPeriod(array $projectedCashFlows, float $quarterlyWacc): array
+    {
+        return array_map(
+            fn (mixed $cashFlow, int $index): array => [
+                'period' => $index + 1,
+                'cash_flow' => (float) $cashFlow,
+                'present_value' => (float) $cashFlow / pow(1.0 + $quarterlyWacc, $index + 1),
+            ],
+            array_values($projectedCashFlows),
+            array_keys(array_values($projectedCashFlows)),
+        );
+    }
+
+    /**
+     * @param array<int, float> $historicalCashFlows
+     * @param array<int, float> $projectedCashFlows
+     * @param array<int, array{period: int, cash_flow: float, present_value: float}> $presentValueByPeriod
+     * @return array<string, mixed>
+     */
+    private function unavailableBaselineSnapshot(
+        string $reason,
+        array $historicalCashFlows,
+        float $quarterlyGrowthRate,
+        array $projectedCashFlows,
+        float $annualWacc,
+        float $quarterlyWacc,
+        float $terminalGrowthAnnual,
+        int $horizonQuarters,
+        array $presentValueByPeriod = [],
+        float $terminalValue = 0.0,
+        float $projectedCashFlowPv = 0.0,
+        float $terminalValuePv = 0.0,
+    ): array {
+        return [
+            'baseline_value' => 0.0,
+            'historical_cash_flows' => $historicalCashFlows,
+            'quarterly_growth_rate' => $quarterlyGrowthRate,
+            'projected_cash_flows' => $projectedCashFlows,
+            'annual_wacc' => $annualWacc,
+            'quarterly_wacc' => $quarterlyWacc,
+            'terminal_growth_annual' => $terminalGrowthAnnual,
+            'terminal_value' => $terminalValue,
+            'projected_cash_flow_pv' => $projectedCashFlowPv,
+            'terminal_value_pv' => $terminalValuePv,
+            'present_value_by_period' => $presentValueByPeriod,
+            'horizon_quarters' => $horizonQuarters,
+            'valuation_available' => false,
+            'unavailable_reason' => $reason,
+        ];
+    }
+
+    /**
+     * @param array<int, EngineResult> $engineResults
+     * @return array<int, array<string, mixed>>
+     */
+    private function sourceDiagnosticsForResults(array $engineResults): array
+    {
+        return array_values(array_map(fn (EngineResult $result): array => [
+            'engine_result_id' => $result->id,
+            'quarter_number' => $result->courseQuarter?->quarter_number,
+            'cash_flow_source' => [
+                'key' => 'computed_operating_cash_flow',
+                'value' => $this->operatingCashFlowFromResults($result),
+                'components' => $this->cashFlowComponents($result->results ?? []),
+            ],
+            'revenue_source' => $this->sourceValue($result->results ?? [], ['net_revenue', 'revenue']),
+            'operating_income_source' => $this->sourceValue($result->results ?? [], ['operating_income']),
+        ], $engineResults));
+    }
+
+    /**
+     * @param array<string, mixed> $results
+     * @return array<string, float>
+     */
+    private function cashFlowComponents(array $results): array
+    {
+        $keys = [
+            'cf_net_income',
+            'cf_depr',
+            'cf_rou',
+            'cf_lifo',
+            'cf_ar_chg',
+            'cf_inv_chg',
+            'cf_prepaid_chg',
+            'cf_ap_chg',
+            'cf_accrued_chg',
+            'cf_warranty_chg',
+            'cf_def_rev_chg',
+            'cf_excise_chg',
+        ];
+
+        return collect($keys)
+            ->mapWithKeys(fn (string $key): array => [$key => $this->value($results, $key)])
+            ->all();
+    }
+
+    /**
+     * @param array<string, mixed> $results
+     * @param array<int, string> $keys
+     * @return array{key: string|null, value: float|null}
+     */
+    private function sourceValue(array $results, array $keys): array
+    {
+        foreach ($keys as $key) {
+            if (array_key_exists($key, $results) && is_numeric($results[$key])) {
+                return [
+                    'key' => $key,
+                    'value' => (float) $results[$key],
+                ];
+            }
+        }
+
+        return [
+            'key' => null,
+            'value' => null,
+        ];
     }
 }
