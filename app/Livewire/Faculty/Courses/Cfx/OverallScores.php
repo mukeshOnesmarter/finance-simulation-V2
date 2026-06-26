@@ -113,6 +113,17 @@ class OverallScores extends Component
         return $value === null ? 'Not recorded' : number_format((float) $value * 100, 0).'%';
     }
 
+    public function formatOverallScore(?CfxOverallScore $score): string
+    {
+        if ($score === null) {
+            return 'Not scored';
+        }
+
+        return $this->hasMissingComponents($score)
+            ? 'Pending'
+            : $this->formatScore($score->overall_score);
+    }
+
     private function isCfx(): bool
     {
         $scenarioConfigService = app(CfxScenarioConfigService::class);
@@ -142,11 +153,20 @@ class OverallScores extends Component
                 return [
                     'firm' => $firm,
                     'score' => $score,
-                    'sortScore' => $score?->overall_score === null ? -1.0 : (float) $score->overall_score,
+                    'sortScore' => $score === null || $this->hasMissingComponents($score) || $score->overall_score === null
+                        ? -1.0
+                        : (float) $score->overall_score,
                 ];
             })
             ->sortByDesc('sortScore')
             ->values();
+    }
+
+    private function hasMissingComponents(CfxOverallScore $score): bool
+    {
+        return (bool) ($score->score_inputs['missing_build_score'] ?? false)
+            || (bool) ($score->score_inputs['missing_adversarial_score'] ?? false)
+            || (bool) ($score->score_inputs['missing_post_bid_score'] ?? false);
     }
 
     private function hasFirms(): bool

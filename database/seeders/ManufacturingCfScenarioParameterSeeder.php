@@ -18,7 +18,7 @@ class ManufacturingCfScenarioParameterSeeder extends Seeder
             ->whereHas('product', fn ($query) => $query->where('code', ProductCode::CF->value))
             ->firstOrFail();
 
-        foreach ($this->parameters() as $key => $value) {
+        foreach (self::parameters() as $key => $value) {
             ScenarioParameter::updateOrCreate(
                 [
                     'scenario_id' => $scenario->id,
@@ -26,8 +26,8 @@ class ManufacturingCfScenarioParameterSeeder extends Seeder
                 ],
                 [
                     'parameter_value' => ['value' => $value],
-                    'data_type' => $this->dataTypeFor($value),
-                    'description' => $this->descriptionFor($key),
+                    'data_type' => self::dataTypeFor($value),
+                    'description' => self::descriptionFor($key),
                 ],
             );
         }
@@ -36,7 +36,7 @@ class ManufacturingCfScenarioParameterSeeder extends Seeder
     /**
      * @return array<string, int|float|string|bool>
      */
-    private function parameters(): array
+    public static function parameters(): array
     {
         return [
             'p1_base_price' => 500,
@@ -178,7 +178,7 @@ class ManufacturingCfScenarioParameterSeeder extends Seeder
         ];
     }
 
-    private function dataTypeFor(int|float|string|bool $value): string
+    public static function dataTypeFor(int|float|string|bool $value): string
     {
         return match (true) {
             is_bool($value) => 'boolean',
@@ -187,7 +187,7 @@ class ManufacturingCfScenarioParameterSeeder extends Seeder
         };
     }
 
-    private function descriptionFor(string $key): string
+    public static function descriptionFor(string $key): string
     {
         $descriptions = [
             'price_elasticity' => 'Price elasticity coefficient for demand response to price changes. Used in demand calculation.',

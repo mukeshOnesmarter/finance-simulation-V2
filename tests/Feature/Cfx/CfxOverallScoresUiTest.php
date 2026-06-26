@@ -264,6 +264,57 @@ it('lists firms and shows component and overall scores', function () {
         ->assertSee('66.00');
 });
 
+it('shows Pending instead of overall score when Build component is missing', function () {
+    [$faculty, $course, $firmA] = cfxOverallScoresFixture();
+    cfxOverallScoresScore($course, $firmA, null, 77.0, 66.0, 12.34);
+
+    Livewire::actingAs($faculty)
+        ->test(OverallScores::class, ['course' => $course])
+        ->assertSee('Pending')
+        ->assertDontSee('12.34');
+});
+
+it('shows Pending instead of overall score when Adversarial component is missing', function () {
+    [$faculty, $course, $firmA] = cfxOverallScoresFixture();
+    cfxOverallScoresScore($course, $firmA, 88.0, null, 66.0, 12.34);
+
+    Livewire::actingAs($faculty)
+        ->test(OverallScores::class, ['course' => $course])
+        ->assertSee('Pending')
+        ->assertDontSee('12.34');
+});
+
+it('shows Pending instead of overall score when Post-Bid component is missing', function () {
+    [$faculty, $course, $firmA] = cfxOverallScoresFixture();
+    cfxOverallScoresScore($course, $firmA, 88.0, 77.0, null, 12.34);
+
+    Livewire::actingAs($faculty)
+        ->test(OverallScores::class, ['course' => $course])
+        ->assertSee('Pending')
+        ->assertDontSee('12.34');
+});
+
+it('shows numeric overall score only when all components are present', function () {
+    [$faculty, $course, $firmA] = cfxOverallScoresFixture();
+    cfxOverallScoresScore($course, $firmA, 88.0, 77.0, 66.0, 77.0);
+
+    Livewire::actingAs($faculty)
+        ->test(OverallScores::class, ['course' => $course])
+        ->assertSee('77.00')
+        ->assertDontSee('Pending');
+});
+
+it('does not calculate overall scores while rendering the review page', function () {
+    [$faculty, $course, $firmA, $firmB] = cfxOverallScoresFixture();
+    cfxOverallScoresSeedSourceScores($course, $firmA, $firmB);
+
+    Livewire::actingAs($faculty)
+        ->test(OverallScores::class, ['course' => $course])
+        ->assertSee('No overall CFX scores have been calculated yet.');
+
+    expect(CfxOverallScore::query()->where('course_id', $course->id)->count())->toBe(0);
+});
+
 it('shows overall weights used', function () {
     [$faculty, $course, $firmA] = cfxOverallScoresFixture();
     cfxOverallScoresScore($course, $firmA);

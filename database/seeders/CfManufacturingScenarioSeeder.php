@@ -31,7 +31,7 @@ class CfManufacturingScenarioSeeder extends Seeder
             ],
         );
 
-        foreach ($this->decisionCategories() as $sortOrder => $category) {
+        foreach (self::decisionCategories() as $sortOrder => $category) {
             ScenarioDecisionCategory::updateOrCreate(
                 [
                     'scenario_id' => $scenario->id,
@@ -40,7 +40,7 @@ class CfManufacturingScenarioSeeder extends Seeder
                 [
                     'display_name' => $category['display_name'],
                     'sort_order' => $sortOrder + 1,
-                    'input_fields' => $this->inputFieldsForCategory($category['code']),
+                    'input_fields' => self::inputFieldsForCategory($category['code']),
                 ],
             );
         }
@@ -51,7 +51,7 @@ class CfManufacturingScenarioSeeder extends Seeder
     /**
      * @return array<int, array{code: string, display_name: string}>
      */
-    private function decisionCategories(): array
+    public static function decisionCategories(): array
     {
         return [
             ['code' => 'forecasting', 'display_name' => 'Forecasting'],
@@ -69,7 +69,7 @@ class CfManufacturingScenarioSeeder extends Seeder
     /**
      * @return array{fields: array<int, array<string, mixed>>, version: string, source: string}
      */
-    private function inputFieldsForCategory(string $code): array
+    public static function inputFieldsForCategory(string $code): array
     {
         if ($code === 'forecasting') {
             return [
@@ -592,4 +592,3 @@ class CfManufacturingScenarioSeeder extends Seeder
         ];
     }
 }
-

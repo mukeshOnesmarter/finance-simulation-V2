@@ -3,7 +3,6 @@
 namespace Database\Seeders;
 
 use App\Enums\ProductCode;
-use App\Enums\ScenarioCode;
 use App\Models\Product;
 use App\Models\Scenario;
 use App\Models\ScenarioDecisionCategory;
@@ -22,10 +21,6 @@ class CfxManufacturingScenarioSeeder extends Seeder
         $this->call(CfManufacturingScenarioSeeder::class);
 
         $cfProduct = Product::where('code', ProductCode::CF->value)->firstOrFail();
-        $cfScenario = Scenario::query()
-            ->where('product_id', $cfProduct->id)
-            ->where('code', ScenarioCode::MANUFACTURING->value)
-            ->firstOrFail();
 
         $scenario = Scenario::updateOrCreate(
             [
@@ -41,51 +36,44 @@ class CfxManufacturingScenarioSeeder extends Seeder
             ],
         );
 
-        $this->copyDecisionCategories($cfScenario, $scenario);
-        $this->copyScenarioParameters($cfScenario, $scenario);
-
         app(CfxScenarioConfigService::class)->persistForScenario($scenario, $this->config());
+
+        $this->seedDecisionCategories($scenario);
+        $this->seedScenarioParameters($scenario);
     }
 
-    private function copyDecisionCategories(Scenario $source, Scenario $target): void
+    private function seedDecisionCategories(Scenario $scenario): void
     {
-        $source->decisionCategories()
-            ->orderBy('sort_order')
-            ->orderBy('id')
-            ->get()
-            ->each(function (ScenarioDecisionCategory $category) use ($target): void {
-                ScenarioDecisionCategory::updateOrCreate(
-                    [
-                        'scenario_id' => $target->id,
-                        'code' => $category->code,
-                    ],
-                    [
-                        'display_name' => $category->display_name,
-                        'sort_order' => $category->sort_order,
-                        'input_fields' => $category->input_fields,
-                    ],
-                );
-            });
+        foreach (CfManufacturingScenarioSeeder::decisionCategories() as $sortOrder => $category) {
+            ScenarioDecisionCategory::updateOrCreate(
+                [
+                    'scenario_id' => $scenario->id,
+                    'code' => $category['code'],
+                ],
+                [
+                    'display_name' => $category['display_name'],
+                    'sort_order' => $sortOrder + 1,
+                    'input_fields' => CfManufacturingScenarioSeeder::inputFieldsForCategory($category['code']),
+                ],
+            );
+        }
     }
 
-    private function copyScenarioParameters(Scenario $source, Scenario $target): void
+    private function seedScenarioParameters(Scenario $scenario): void
     {
-        $source->parameters()
-            ->orderBy('parameter_key')
-            ->get()
-            ->each(function (ScenarioParameter $parameter) use ($target): void {
-                ScenarioParameter::updateOrCreate(
-                    [
-                        'scenario_id' => $target->id,
-                        'parameter_key' => $parameter->parameter_key,
-                    ],
-                    [
-                        'parameter_value' => $parameter->parameter_value,
-                        'data_type' => $parameter->data_type,
-                        'description' => $parameter->description,
-                    ],
-                );
-            });
+        foreach (ManufacturingCfScenarioParameterSeeder::parameters() as $key => $value) {
+            ScenarioParameter::updateOrCreate(
+                [
+                    'scenario_id' => $scenario->id,
+                    'parameter_key' => $key,
+                ],
+                [
+                    'parameter_value' => ['value' => $value],
+                    'data_type' => ManufacturingCfScenarioParameterSeeder::dataTypeFor($value),
+                    'description' => ManufacturingCfScenarioParameterSeeder::descriptionFor($key),
+                ],
+            );
+        }
     }
 
     /**

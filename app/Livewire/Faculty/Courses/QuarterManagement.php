@@ -169,9 +169,7 @@ class QuarterManagement extends Component
             if ($bidSubmissionService->shouldLockBidsOnQuarterClose($course, $quarter->refresh())) {
                 $bidSubmissionService->lockAllBidsForCourse($course, $user);
 
-                $bidScoringService = app(CfxBidScoringService::class);
-                $bidScoringService->scoreAllBidProximitiesForCourse($course->refresh());
-                $bidScoringService->scoreAllBidCompositesForCourse($course->refresh());
+                app(CfxBidScoringService::class)->scoreAllBidsForCourse($course->refresh());
             }
 
             $this->scoreCfxPostBidAndOverallIfReady($course->refresh(), $quarter->refresh());

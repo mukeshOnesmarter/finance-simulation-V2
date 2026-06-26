@@ -104,6 +104,16 @@ class CfxBidScoringService
     }
 
     /**
+     * @return Collection<int, BidScore>
+     */
+    public function scoreAllBidsForCourse(Course $course): Collection
+    {
+        $this->scoreAllBidProximitiesForCourse($course);
+
+        return $this->scoreAllBidCompositesForCourse($course);
+    }
+
+    /**
      * @return array{proximity_weight: float, reasoning_weight: float}
      */
     public function getAdversarialWeightsForCourse(Course $course): array

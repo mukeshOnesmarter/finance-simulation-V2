@@ -128,6 +128,25 @@ it('hides the save action when scenario decision categories are missing', functi
         ->assertDontSee('Save and continue');
 });
 
+it('hides the save action when quarters are missing', function () {
+    $course = decisionEnablementCourse(quarters: 0);
+
+    $this->actingAs(decisionEnablementUser())
+        ->get(route('admin.courses.wizard.decisions', $course))
+        ->assertOk()
+        ->assertSee('Configure course quarters and scenario decision categories before saving this step.')
+        ->assertDontSee('Save and continue');
+});
+
+it('shows the save action when quarters and categories are populated', function () {
+    $course = decisionEnablementCourse();
+
+    $this->actingAs(decisionEnablementUser())
+        ->get(route('admin.courses.wizard.decisions', $course))
+        ->assertOk()
+        ->assertSee('Save and continue');
+});
+
 it('initializes the locked progressive unlock pattern by default', function () {
     $course = decisionEnablementCourse();
 
@@ -271,6 +290,5 @@ it('creates no later wizard side effects', function () {
         ->and(Firm::query()->where('course_id', $course->id)->count())->toBe(0)
         ->and(CourseFaculty::query()->where('course_id', $course->id)->count())->toBe(0);
 });
-
 
 

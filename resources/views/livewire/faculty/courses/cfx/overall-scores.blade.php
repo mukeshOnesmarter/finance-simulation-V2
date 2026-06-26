@@ -114,7 +114,7 @@
                                         <td class="whitespace-nowrap px-4 py-4 text-sm text-gray-700">{{ $this->formatScore($score?->build_score) }}</td>
                                         <td class="whitespace-nowrap px-4 py-4 text-sm text-gray-700">{{ $this->formatScore($score?->adversarial_score) }}</td>
                                         <td class="whitespace-nowrap px-4 py-4 text-sm text-gray-700">{{ $this->formatScore($score?->post_bid_score) }}</td>
-                                        <td class="whitespace-nowrap px-4 py-4 text-sm font-semibold text-gray-900">{{ $this->formatScore($score?->overall_score) }}</td>
+                                        <td class="whitespace-nowrap px-4 py-4 text-sm font-semibold text-gray-900">{{ $this->formatOverallScore($score) }}</td>
                                         <td class="whitespace-nowrap px-4 py-4 text-sm text-gray-700">
                                             <div>Build {{ $this->formatWeight($score?->build_weight) }}</div>
                                             <div>Adversarial {{ $this->formatWeight($score?->adversarial_weight) }}</div>

@@ -113,6 +113,9 @@ class CfxDcfValuationService
      *     baseline_value: float,
      *     historical_cash_flows: array<int, float>,
      *     quarterly_growth_rate: float,
+     *     raw_quarterly_growth_rate: float,
+     *     terminal_growth_quarterly: float,
+     *     projection_base_cash_flow: float,
      *     projected_cash_flows: array<int, float>,
      *     annual_wacc: float,
      *     quarterly_wacc: float,
@@ -143,19 +146,27 @@ class CfxDcfValuationService
         $quarterlyWacc = $this->computeQuarterlyWacc($annualWacc);
 
         if ($historicalCashFlows === []) {
-            return $this->unavailableBaselineSnapshot('missing_usable_cash_flow', [], 0.0, [], $annualWacc, $quarterlyWacc, $terminalGrowthAnnual, $horizonQuarters);
+            return $this->unavailableBaselineSnapshot('missing_usable_cash_flow', [], 0.0, 0.0, 0.0, [], $annualWacc, $quarterlyWacc, $terminalGrowthAnnual, $horizonQuarters);
         }
 
-        $quarterlyGrowthRate = $this->computeAverageQuarterlyGrowthRate($historicalCashFlows);
-        $projectedCashFlows = $this->projectCashFlows((float) end($historicalCashFlows), $quarterlyGrowthRate, $horizonQuarters);
+        $rawQuarterlyGrowthRate = $this->computeAverageQuarterlyGrowthRate($historicalCashFlows);
+        $terminalGrowthQuarterly = $this->computeQuarterlyWacc($terminalGrowthAnnual);
+        $quarterlyGrowthRate = $rawQuarterlyGrowthRate;
+
+        if ($quarterlyGrowthRate > $terminalGrowthQuarterly || $quarterlyGrowthRate < 0.0) {
+            $quarterlyGrowthRate = $terminalGrowthQuarterly;
+        }
+
+        $projectionBase = $this->medianOfLastCashFlows($historicalCashFlows, 3);
+        $projectedCashFlows = $this->projectCashFlows($projectionBase, $quarterlyGrowthRate, $horizonQuarters);
         $presentValueByPeriod = $this->presentValueByPeriod($projectedCashFlows, $quarterlyWacc);
 
-        if ((float) end($historicalCashFlows) <= 0.0) {
-            return $this->unavailableBaselineSnapshot('non_positive_cash_flow_base', $historicalCashFlows, $quarterlyGrowthRate, $projectedCashFlows, $annualWacc, $quarterlyWacc, $terminalGrowthAnnual, $horizonQuarters, $presentValueByPeriod);
+        if ($projectionBase <= 0.0) {
+            return $this->unavailableBaselineSnapshot('non_positive_cash_flow_base', $historicalCashFlows, $rawQuarterlyGrowthRate, $quarterlyGrowthRate, $projectionBase, $projectedCashFlows, $annualWacc, $quarterlyWacc, $terminalGrowthAnnual, $horizonQuarters, $presentValueByPeriod);
         }
 
         if (collect($projectedCashFlows)->contains(fn (float $cashFlow): bool => $cashFlow <= 0.0)) {
-            return $this->unavailableBaselineSnapshot('non_positive_projected_cash_flow', $historicalCashFlows, $quarterlyGrowthRate, $projectedCashFlows, $annualWacc, $quarterlyWacc, $terminalGrowthAnnual, $horizonQuarters, $presentValueByPeriod);
+            return $this->unavailableBaselineSnapshot('non_positive_projected_cash_flow', $historicalCashFlows, $rawQuarterlyGrowthRate, $quarterlyGrowthRate, $projectionBase, $projectedCashFlows, $annualWacc, $quarterlyWacc, $terminalGrowthAnnual, $horizonQuarters, $presentValueByPeriod);
         }
 
         $projectedCashFlowPv = $this->presentValueOfCashFlows($projectedCashFlows, $quarterlyWacc);
@@ -164,13 +175,16 @@ class CfxDcfValuationService
         $baselineValue = $projectedCashFlowPv + $terminalValuePv;
 
         if (! is_finite($baselineValue) || abs($baselineValue) > self::MAX_REASONABLE_BASELINE_VALUE) {
-            return $this->unavailableBaselineSnapshot('valuation_outside_reasonable_bounds', $historicalCashFlows, $quarterlyGrowthRate, $projectedCashFlows, $annualWacc, $quarterlyWacc, $terminalGrowthAnnual, $horizonQuarters, $presentValueByPeriod, $terminalValue, $projectedCashFlowPv, $terminalValuePv);
+            return $this->unavailableBaselineSnapshot('valuation_outside_reasonable_bounds', $historicalCashFlows, $rawQuarterlyGrowthRate, $quarterlyGrowthRate, $projectionBase, $projectedCashFlows, $annualWacc, $quarterlyWacc, $terminalGrowthAnnual, $horizonQuarters, $presentValueByPeriod, $terminalValue, $projectedCashFlowPv, $terminalValuePv);
         }
 
         return [
             'baseline_value' => $baselineValue,
             'historical_cash_flows' => $historicalCashFlows,
             'quarterly_growth_rate' => $quarterlyGrowthRate,
+            'raw_quarterly_growth_rate' => $rawQuarterlyGrowthRate,
+            'terminal_growth_quarterly' => $terminalGrowthQuarterly,
+            'projection_base_cash_flow' => $projectionBase,
             'projected_cash_flows' => $projectedCashFlows,
             'annual_wacc' => $annualWacc,
             'quarterly_wacc' => $quarterlyWacc,
@@ -357,6 +371,17 @@ class CfxDcfValuationService
     }
 
     /**
+     * @param array<int, float> $cashFlows
+     */
+    private function medianOfLastCashFlows(array $cashFlows, int $count): float
+    {
+        $lastCashFlows = array_slice($cashFlows, -$count);
+        sort($lastCashFlows);
+
+        return (float) $lastCashFlows[(int) floor(count($lastCashFlows) / 2)];
+    }
+
+    /**
      * @param array<int, float> $historicalCashFlows
      * @param array<int, float> $projectedCashFlows
      * @param array<int, array{period: int, cash_flow: float, present_value: float}> $presentValueByPeriod
@@ -365,7 +390,9 @@ class CfxDcfValuationService
     private function unavailableBaselineSnapshot(
         string $reason,
         array $historicalCashFlows,
+        float $rawQuarterlyGrowthRate,
         float $quarterlyGrowthRate,
+        float $projectionBase,
         array $projectedCashFlows,
         float $annualWacc,
         float $quarterlyWacc,
@@ -380,6 +407,9 @@ class CfxDcfValuationService
             'baseline_value' => 0.0,
             'historical_cash_flows' => $historicalCashFlows,
             'quarterly_growth_rate' => $quarterlyGrowthRate,
+            'raw_quarterly_growth_rate' => $rawQuarterlyGrowthRate,
+            'terminal_growth_quarterly' => $this->computeQuarterlyWacc($terminalGrowthAnnual),
+            'projection_base_cash_flow' => $projectionBase,
             'projected_cash_flows' => $projectedCashFlows,
             'annual_wacc' => $annualWacc,
             'quarterly_wacc' => $quarterlyWacc,

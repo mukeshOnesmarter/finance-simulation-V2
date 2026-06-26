@@ -4,6 +4,7 @@ use App\Enums\CourseQuarterState;
 use App\Enums\CourseState;
 use App\Enums\EnrollmentState;
 use App\Enums\RoleName;
+use App\Livewire\Faculty\Courses\Cfx\AdversarialRankings;
 use App\Livewire\Faculty\Courses\QuarterManagement;
 use App\Models\AcquisitionBid;
 use App\Models\BidScore;
@@ -357,4 +358,16 @@ it('does not publish final results when automatic overall scores are generated',
 
     expect(CfxOverallScore::query()->where('course_id', $course->id)->exists())->toBeTrue()
         ->and(app(CfxFinalResultsPublicationService::class)->isPublished($course->refresh()))->toBeFalse();
+});
+
+it('does not calculate adversarial scores while rendering the review page', function () {
+    [$faculty, $course, $bidder, $target] = cfxAutoDisclosedFixture();
+    cfxAutoQuarter($course, 10);
+    cfxAutoBid($course, $bidder, $target);
+
+    Livewire::actingAs($faculty)
+        ->test(AdversarialRankings::class, ['course' => $course])
+        ->assertOk();
+
+    expect(BidScore::query()->count())->toBe(0);
 });

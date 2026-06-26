@@ -111,6 +111,41 @@ it('marks negative cash flow projection unavailable and bounded', function () {
         ->and(abs($valuation['baseline_value']))->toBeLessThan(1000000000000.0);
 });
 
+it('caps high historical growth at terminal quarterly growth', function () {
+    $valuation = cfxDcfFeatureService()->computeBaselineValue([1000000.0, 2000000.0, 4000000.0]);
+
+    expect($valuation['raw_quarterly_growth_rate'])->toBeGreaterThan($valuation['terminal_growth_quarterly'])
+        ->and($valuation['quarterly_growth_rate'])->toBe($valuation['terminal_growth_quarterly'])
+        ->and($valuation['valuation_available'])->toBeTrue();
+});
+
+it('replaces negative historical growth with terminal quarterly growth', function () {
+    $valuation = cfxDcfFeatureService()->computeBaselineValue([4000000.0, 3000000.0, 2000000.0]);
+
+    expect($valuation['raw_quarterly_growth_rate'])->toBeLessThan(0)
+        ->and($valuation['quarterly_growth_rate'])->toBe($valuation['terminal_growth_quarterly'])
+        ->and($valuation['valuation_available'])->toBeTrue();
+});
+
+it('uses median of the last three quarters as projection base', function () {
+    $valuation = cfxDcfFeatureService()->computeBaselineValue([1000000.0, 5000000.0, 2000000.0]);
+
+    expect($valuation['projection_base_cash_flow'])->toBe(2000000.0)
+        ->and($valuation['projected_cash_flows'][0])->toBeGreaterThan(2000000.0)
+        ->and($valuation['projected_cash_flows'][0])->toBeLessThan(2100000.0);
+});
+
+it('normal positive inputs produce comparable positive valuations without extreme spread', function () {
+    $steady = cfxDcfFeatureService()->computeBaselineValue([1000000.0, 1050000.0, 1100000.0]);
+    $volatile = cfxDcfFeatureService()->computeBaselineValue([1000000.0, 5000000.0, 1100000.0]);
+
+    expect($steady['valuation_available'])->toBeTrue()
+        ->and($volatile['valuation_available'])->toBeTrue()
+        ->and($steady['baseline_value'])->toBeGreaterThan(0)
+        ->and($volatile['baseline_value'])->toBeGreaterThan(0)
+        ->and($volatile['baseline_value'] / $steady['baseline_value'])->toBeLessThan(2.0);
+});
+
 it('persists DCF diagnostic inputs and projection details in valuation snapshot', function () {
     $course = cfxDcfFeatureCourse();
     $firm = cfxDcfFeatureFirm($course);
@@ -130,6 +165,9 @@ it('persists DCF diagnostic inputs and projection details in valuation snapshot'
         'terminal_growth_annual',
         'terminal_value',
         'present_value_by_period',
+        'raw_quarterly_growth_rate',
+        'terminal_growth_quarterly',
+        'projection_base_cash_flow',
         'baseline_value',
         'valuation_available',
         'unavailable_reason',
